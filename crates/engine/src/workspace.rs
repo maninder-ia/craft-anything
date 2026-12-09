@@ -191,6 +191,40 @@ pub enum TargetRef {
     None,
 }
 
+/// Where fetched reference projects are kept in a project folder, beside `app/` and never in it.
+pub const REFERENCE_SRC_DIR: &str = "reference-src";
+
+/// How a feature may be carried over from a reference, decided from its licence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferenceMethod {
+    /// Its code may be read and ported, keeping its licence notice.
+    Adapt,
+    /// Only a description of what the feature does is carried over; its code isn't copied.
+    SpecificationOnly,
+}
+
+/// An open-source project to learn a feature from, fetched at one commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Reference {
+    /// Its folder under `reference-src/`.
+    pub name: String,
+    /// The address or folder it was fetched from, as the person gave it.
+    pub source: String,
+    /// The commit that was fetched.
+    pub commit: String,
+    /// The part of it the feature is in, relative to its top; none: anywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The licence read from its files (an SPDX id such as `MIT`); none: not recognised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
+    /// The file the licence was read from, relative to its top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence_file: Option<String>,
+    pub method: ReferenceMethod,
+}
+
 impl TargetRef {
     /// A URL becomes a website; an existing path a local target; anything else nothing.
     pub fn parse(s: &str) -> TargetRef {
@@ -468,6 +502,10 @@ pub struct Manifest {
     /// build recorded it (a failed study, or a capture copied in), so a run studies again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture_deep: Option<bool>,
+    /// Open-source projects the person pointed at to learn a feature from (`project_reference_add`),
+    /// each fetched into `reference-src/`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<Reference>,
     /// Kinds of agent action the person allowed for this workspace ("bash:npm", "web_fetch"…).
     #[serde(default)]
     pub allowed_actions: Vec<String>,
@@ -549,6 +587,7 @@ impl Manifest {
             toolchain: None,
             agent_session_deep: None,
             capture_deep: None,
+            references: Vec::new(),
             allowed_actions: Vec::new(),
             last_reply: String::new(),
             asset_budget_usd: ASSET_BUDGET_USD,

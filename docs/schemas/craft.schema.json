@@ -131,6 +131,13 @@
         }
       ]
     },
+    "references": {
+      "description": "Open-source projects the person pointed at to learn a feature from (`project_reference_add`),\neach fetched into `reference-src/`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Reference"
+      }
+    },
     "request": {
       "description": "What the person asked for, in their words.",
       "type": "string"
@@ -354,6 +361,69 @@
           "description": "Answered at once with \"decide yourself and say what you chose\".",
           "type": "string",
           "const": "decide"
+        }
+      ]
+    },
+    "Reference": {
+      "description": "An open-source project to learn a feature from, fetched at one commit.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The commit that was fetched.",
+          "type": "string"
+        },
+        "licence": {
+          "description": "The licence read from its files (an SPDX id such as `MIT`); none: not recognised.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "licence_file": {
+          "description": "The file the licence was read from, relative to its top.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/ReferenceMethod"
+        },
+        "name": {
+          "description": "Its folder under `reference-src/`.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The part of it the feature is in, relative to its top; none: anywhere.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "The address or folder it was fetched from, as the person gave it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "commit",
+        "method"
+      ]
+    },
+    "ReferenceMethod": {
+      "description": "How a feature may be carried over from a reference, decided from its licence.",
+      "oneOf": [
+        {
+          "description": "Its code may be read and ported, keeping its licence notice.",
+          "type": "string",
+          "const": "adapt"
+        },
+        {
+          "description": "Only a description of what the feature does is carried over; its code isn't copied.",
+          "type": "string",
+          "const": "specification_only"
         }
       ]
     },

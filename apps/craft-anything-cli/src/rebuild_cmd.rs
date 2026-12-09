@@ -59,6 +59,21 @@ pub struct RebuildArgs {
     /// within the project's asset budget). Change it later with `project-assets-allow`.
     #[arg(long)]
     pub generate_assets: bool,
+    /// An open-source project to learn a feature from: an https git address or a git folder on
+    /// this computer, fetched into the project's reference-src/ with its licence read. Repeat it
+    /// for more than one. It runs git, so it needs --allow-run, and Deep mode.
+    #[arg(long)]
+    pub reference: Vec<String>,
+    /// With one --reference: the part of it the feature is in, relative to its top.
+    #[arg(long, requires = "reference")]
+    pub reference_path: Option<String>,
+    /// With one --reference: the commit, tag or branch to fetch (default: the latest commit).
+    #[arg(long, requires = "reference")]
+    pub reference_revision: Option<String>,
+    /// With --reference under a copyleft licence: you confirm your project's licence is
+    /// compatible with it, so its code may be adapted. Without it only a description is used.
+    #[arg(long, requires = "reference")]
+    pub licence_compatible: bool,
 }
 
 pub fn rebuild(cli: &Cli, a: &RebuildArgs) -> u8 {
@@ -100,6 +115,34 @@ fn ensure_agent(hub: &AiHub, requested: Option<&str>) -> Result<(), ToolError> {
         }
     }
     Ok(())
+}
+
+/// Fetch the references the command names into the project (`project_reference_add`), saying for
+/// each what its licence allows, and reopen the project so the run sees them.
+fn add_references(cli: &Cli, engine: &craft_anything_engine::Engine, ws: Workspace, a: &RebuildArgs) -> Result<Workspace, ToolError> {
+    if a.reference.is_empty() {
+        return Ok(ws);
+    }
+    if a.reference.len() > 1 && (a.reference_path.is_some() || a.reference_revision.is_some()) {
+        return Err(ToolError::invalid("--reference-path and --reference-revision go with one --reference.")
+            .with_remediation("Add the other references afterwards with project-reference-add, each with its own path."));
+    }
+    let cancel = craft_anything_engine::CancelToken::default();
+    for source in &a.reference {
+        let params = serde_json::json!({
+            "project": ws.root,
+            "source": source,
+            "path": a.reference_path,
+            "revision": a.reference_revision,
+            "licence_compatible": a.licence_compatible,
+        });
+        let out = engine.call(craft_anything_engine::tools::reference_tools::ADD_TOOL, params, crate::call_options(cli, &cancel))?.to_json();
+        let r = &out["result"];
+        println!("Reference: {} at {}", r["folder"].as_str().unwrap_or_default(), r["commit"].as_str().unwrap_or_default());
+        println!("  {}", r["why"].as_str().unwrap_or_default());
+        println!("  {}", r["note"].as_str().unwrap_or_default());
+    }
+    Workspace::open(&ws.root)
 }
 
 /// The `rebuild` command: open or make the project, start the run, and print its events until it ends.
@@ -168,6 +211,7 @@ fn run(cli: &Cli, a: &RebuildArgs) -> Result<bool, ToolError> {
         }
     };
     println!("Project: {}", ws.root.display());
+    let ws = add_references(cli, &engine, ws, a)?;
     // The saved builder may be off or gone; say who builds once the run has started, so a failed
     // start doesn't claim an AI that never ran.
     let replacement = rebuild::builder_replacement(&hub.config(), &ws, a.backend.as_deref());

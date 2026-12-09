@@ -20,7 +20,8 @@ impl WebAppKind {
 const ASKED_BY: &[&str] = &[" web app", " webapp", " full stack", " fullstack", " backend", " back end", " frontend and back", " front end and back"];
 
 /// "No backend", "without a backend": the person asks for the pages alone.
-const DECLINED_BY: &[&str] = &[" no backend", " no back end", " without backend", " without a backend", " without back end", " without a back end", " without the backend"];
+const DECLINED_BY: &[&str] =
+    &[" no backend", " no back end", " without backend", " without a backend", " without back end", " without a back end", " without the backend"];
 
 /// Said with every check result until the build is started and compared (rule: partial
 /// behaviour is never presented as success).
@@ -88,7 +89,9 @@ impl TargetKind for WebAppKind {
         match website::routes(cx.ws) {
             Ok(routes) if !routes.is_empty() => {
                 let list = routes.iter().map(|r| format!("{} (capture/routes/{}/)", r.path, r.slug)).collect::<Vec<_>>().join(", ");
-                out.push(format!("The app has more screens, captured the same way: {list}. Rebuild each at the same path, with the same navigation between them."));
+                out.push(format!(
+                    "The app has more screens, captured the same way: {list}. Rebuild each at the same path, with the same navigation between them."
+                ));
             }
             Ok(_) => {}
             Err(e) => out.push(e.for_people()),

@@ -171,6 +171,9 @@ pub(super) fn brief(kind: &dyn TargetKind, cx: &BriefCx, extra: Option<&str>) ->
     if let Some(note) = start_files_note(m) {
         s.push_str(&format!("\n\n{note}"));
     }
+    if let Some(note) = references_note(m) {
+        s.push_str(&format!("\n\n{note}"));
+    }
     if cx.sandboxed {
         s.push_str(&format!("\n\n{FLATPAK_NOTE}"));
     }
@@ -178,6 +181,36 @@ pub(super) fn brief(kind: &dyn TargetKind, cx: &BriefCx, extra: Option<&str>) ->
         s.push_str(&format!("\n\nThe person also said: \"{e}\""));
     }
     s
+}
+
+/// What the builder is told to do before it changes anything for a feature taken from a reference.
+const FIT_PLAN: &str = "Before you change any file, write fit-plan.md at the top of the workspace: what the feature consists of in the reference (its code, data model and migrations, API, configuration, dependencies, tests and screens), and for each part whether this project already has it, needs it adapted to its own structure, or needs it new; what conflicts (a different data layer, sign-in or permission model); every dependency and migration you would add; and what you would leave out. Fit the feature to this project's own layout, naming and libraries rather than bringing the reference's along. Then show the person the plan with core_person_ask and change nothing until they accept it.";
+
+/// The reference projects a project has ([`craft_anything_engine::workspace::Reference`]): where
+/// each is, and what its licence lets the builder do with it. Said in the brief and with every
+/// follow-up, since a builder that resumes sees only the follow-up.
+pub(super) fn references_note(m: &craft_anything_engine::workspace::Manifest) -> Option<String> {
+    use craft_anything_engine::workspace::{REFERENCE_SRC_DIR, ReferenceMethod};
+    if m.references.is_empty() {
+        return None;
+    }
+    let each = m.references.iter().map(|r| {
+        let whole = format!("{REFERENCE_SRC_DIR}/{}/", r.name);
+        let at = r.path.as_ref().map(|p| format!("{whole}{p} (the rest of {whole} is there for what it depends on)")).unwrap_or(whole);
+        let licence = match (&r.licence, &r.licence_file) {
+            (Some(l), Some(f)) => format!("its licence is {l} (read from {f})"),
+            _ => "no licence was recognised in it".to_string(),
+        };
+        let how = match r.method {
+            ReferenceMethod::Adapt => "You may read its code and adapt it. Keep its copyright and licence notice with what you adapt, and credit it in the project's notices file (NOTICE, THIRD_PARTY_NOTICES or the like; create one if there is none), naming the project, its licence and this commit.",
+            ReferenceMethod::SpecificationOnly => "Its code must not be copied into this project: not its files, functions, comments or tests, and not reworded line by line either. Read it only to learn what the feature does, write that down in your own words in reference/feature.md (what it does, its data, its interfaces, its edge cases), and build from that description.",
+        };
+        format!("- {at}: {} at commit {}; {licence}. {how}", r.source, r.commit)
+    });
+    let list = each.collect::<Vec<_>>().join("\n");
+    Some(format!(
+        "The person pointed at open-source work to learn a feature from. It is reference material, never part of the app: don't edit it, build it into the app or import from it.\n{list}\n\n{FIT_PLAN}"
+    ))
 }
 
 /// The person's own files, when the project started in a folder that had them: the app to edit
@@ -465,4 +498,38 @@ pub(super) fn follow_up(message: &str, kind: &dyn TargetKind, api_loop: bool) ->
     format!(
         "The person asks: \"{message}\"\n\nIf the message only asks a question, answer it without changing files. Otherwise, make the requested change in app/, then {build}, fix any errors. {check} Reply with 1-3 plain sentences answering the question or saying what changed."
     )
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+    use craft_anything_engine::workspace::{Reference, ReferenceMethod};
+
+    fn reference(method: ReferenceMethod, licence: Option<&str>) -> Reference {
+        Reference {
+            name: "invoicer".into(),
+            source: "https://example.com/owner/invoicer".into(),
+            commit: "abc123".into(),
+            path: Some("src/billing".into()),
+            licence: licence.map(str::to_string),
+            licence_file: licence.map(|_| "LICENSE".to_string()),
+            method,
+        }
+    }
+
+    #[test]
+    fn the_builder_is_told_what_each_reference_licence_allows() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::create(d.path(), "Mine", "Add recurring invoices", TargetRef::None).unwrap();
+        assert_eq!(references_note(&ws.manifest), None, "nothing is said without a reference");
+        ws.manifest.references = vec![reference(ReferenceMethod::Adapt, Some("MIT"))];
+        let adapt = references_note(&ws.manifest).unwrap();
+        assert!(adapt.contains("reference-src/invoicer/src/billing") && adapt.contains("abc123") && adapt.contains("MIT"), "{adapt}");
+        assert!(adapt.contains("adapt it") && !adapt.contains("must not be copied"), "{adapt}");
+        ws.manifest.references = vec![reference(ReferenceMethod::SpecificationOnly, None)];
+        let only = references_note(&ws.manifest).unwrap();
+        assert!(only.contains("must not be copied") && only.contains("no licence was recognised") && !only.contains("adapt it"), "{only}");
+        // Either way nothing is changed before the person accepts the plan.
+        assert!(adapt.contains("fit-plan.md") && only.contains("fit-plan.md"));
+    }
 }

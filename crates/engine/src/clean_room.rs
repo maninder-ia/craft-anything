@@ -50,6 +50,9 @@ pub const TOOLS: &[&str] = &[
     // Projects and the rebuild run.
     "project_list",
     "project_show",
+    // What the project recorded about its references; fetching one reads another project's
+    // source, so project_reference_add stays Deep-only.
+    "project_references_list",
     "project_ai_requests_show",
     "project_inbox_answer",
     "project_play",
