@@ -35,15 +35,30 @@ pub struct Stack {
     /// Its build is a website: a project built with it and nothing to recreate is one.
     #[serde(default)]
     pub site: bool,
+    /// Its build is a service that is started (an API with its database), not a folder of files.
+    #[serde(default)]
+    pub server: bool,
     /// The program its build can't run without (`cargo`), and how to get it.
     #[serde(default)]
     pub program: Option<String>,
     #[serde(default)]
     pub program_from: Option<String>,
+    /// Other programs it can't be built and run without (`docker` for its database), each with
+    /// how to get it.
+    #[serde(default)]
+    pub also_needs: Vec<Needed>,
     /// The toolchains its build can be checked with (`Rust`; `Maven`, `Gradle`), by name in
     /// toolchains.toml, the first whose files are there.
     #[serde(default)]
     pub toolchains: Vec<String>,
+}
+
+/// A program a stack needs besides its own ([`Stack::also_needs`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct Needed {
+    pub program: String,
+    /// How to get it, as a sentence start ("Install Docker from …").
+    pub from: String,
 }
 
 pub use craft_anything_engine::toolchains::{Toolchain, found_in as toolchain_in};
@@ -122,11 +137,12 @@ pub fn get(name: &str) -> Option<&'static Stack> {
     catalogue().iter().find(|s| s.name == name)
 }
 
-/// The stack's own program (`cargo`) when `have` says this computer doesn't have it, and how to get it.
+/// The first program the stack needs (`cargo`, then its `also_needs`) that `have` says this
+/// computer doesn't have, and how to get it.
 pub fn missing_program(stack: &str, have: impl Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
     let s = get(stack)?;
-    let program = s.program.as_deref().filter(|p| !have(p))?;
-    Some((program, s.program_from.as_deref().unwrap_or_default()))
+    let own = s.program.as_deref().map(|p| (p, s.program_from.as_deref().unwrap_or_default()));
+    own.into_iter().chain(s.also_needs.iter().map(|n| (n.program.as_str(), n.from.as_str()))).find(|(p, _)| !have(p))
 }
 
 /// A stack picked by name: its full name or its engine id, ignoring case (`unity`, `Godot`,
@@ -408,6 +424,10 @@ mod tests {
             assert!(s.toolchains.iter().all(|t| tools.iter().any(|c| c.name == *t)), "{} names a toolchain not in toolchains.toml", s.name);
             assert_eq!(s.program.is_some(), s.toolchains == ["Rust"], "{}: every Rust stack, and only those, needs cargo", s.name);
         }
+        let service = get("React + NestJS + Postgres").expect("the web app stack");
+        assert_eq!(missing_program(&service.name, |_| false).map(|(p, _)| p), Some("docker"), "a service says which program it can't run without");
+        assert_eq!(missing_program(&service.name, |p| p == "docker"), None);
+        assert!(catalogue().iter().all(|s| !(s.site && s.server)), "a stack builds files or a service, not both");
         assert!(parse("[[stack]]\nname = 3").is_err(), "a broken table is an error, not a panic");
         for l in &table().library {
             assert!(!l.steps.is_empty() && !l.asked_by.is_empty(), "{l:?}");

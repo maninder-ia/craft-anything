@@ -64,7 +64,7 @@ pub mod tools;
 
 use brief::*;
 pub use kinds::{
-    AppKind, BriefCx, BuildCheck, Check, CheckCx, CheckStop, DetectCx, GameKind, KindRegistry, KindWords, MechanicsCheck, TargetKind, WebVisualCheck,
+    AppKind, BriefCx, BuildCheck, Check, CheckCx, CheckStop, DetectCx, GameKind, KindRegistry, KindWords, MechanicsCheck, TargetKind, WebAppKind, WebVisualCheck,
     WebsiteKind,
 };
 pub use locate::game_folder;
@@ -1000,6 +1000,7 @@ impl Worker {
             ws.save()?;
         }
         let kind = opts.kinds.detect(&ws.manifest.request, &ws.manifest.target, &ws.manifest.stack).ok_or_else(no_kind)?;
+        deep_only_stop(kind.as_ref(), run_deep)?;
         self.self_check = Some((kind.clone(), opts.good_enough));
         let kind = kind.as_ref();
         // Attachment paths added to the builder's message are not instructions from the person.
@@ -1291,7 +1292,8 @@ impl Worker {
         }
         ws.set_status(Status::Ready, summary.clone())?;
         self.emit(RunEvent::Step { step: Step::Done, text: summary.clone() });
-        if matches!(ws.manifest.target, TargetRef::Website { .. }) {
+        // A web app's forms and sign-in are built, not left out: its own GAPS.md says what's missing.
+        if matches!(ws.manifest.target, TargetRef::Website { .. }) && kind.id() != kinds::WebAppKind::ID {
             let list = match kinds::carry_over::pages(ws) {
                 Ok(pages) => kinds::carry_over::carry_over(&pages),
                 Err(e) => Some(e.for_people()),
@@ -2020,6 +2022,17 @@ pub fn builder_backend(cfg: &crate::AiConfig, named: Option<&str>) -> Result<cra
             ToolError::new(ErrorCode::BadSettings, "Building needs a coding agent (such as Claude Code) or an AI backend with an API key.")
                 .with_remediation("Install a coding agent or add an API key in Settings → AI, then try again.")
         })
+}
+
+/// Stops a Clean room run of a kind that can only be built in Deep mode, before anything is
+/// studied, with how to turn Deep mode on.
+fn deep_only_stop(kind: &dyn TargetKind, deep: bool) -> Result<(), ToolError> {
+    match kind.deep_only() {
+        Some(why) if !deep => Err(ToolError::new(ErrorCode::BadSettings, why).with_remediation(
+            "Turn on Deep mode (the switch in the title bar, Settings, or --deep in the CLI) for software you own or are allowed to examine, then start again; or ask for the website alone, which Clean room can rebuild.",
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Stops a build whose stack needs a program (`cargo`) this computer doesn't have, with how to get it.

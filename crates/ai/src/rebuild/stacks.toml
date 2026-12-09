@@ -22,6 +22,10 @@
 # `site` marks a stack whose build is a website, so a project built with it and with nothing to
 # recreate is one, whatever its request says.
 #
+# `server` marks a stack whose build is a service that is started (an API with its database), not
+# files to serve; `also_needs` lists programs it can't be built and run without, besides
+# `program`, each with how to get it.
+#
 # A `[[library]]` is a component or styling library asked for on top of a stack ("shadcn",
 # "tailwind"): its `steps` are added to the stack's for the `stacks` it works with.
 #
@@ -52,6 +56,15 @@ toolchains = ["Node.js"]
 asked_by = [" electron "]
 uses = ["electron"]
 steps = "Use Electron, with TypeScript or JavaScript (a bundler such as Vite is fine). Create the project in app/: package.json with electron as a devDependency, \"main\" set to the main-process file and a \"build\" script that compiles or bundles everything and exits without opening a window (for plain JavaScript, `node --check` on the main file is enough). Keep contextIsolation on and nodeIntegration off, and give the page what it needs through a preload script and IPC. For --screenshot, set backgroundThrottling to false, wait for the page to finish loading and about two seconds rather than counting requestAnimationFrame frames (a window that opens behind others may get none), then save win.webContents.capturePage(). Craft Anything starts the app with the Electron that `npm install` puts in node_modules, with app/ as its argument, so run `npm install` and `npm run build` from app/ until both succeed."
+
+# Before the other web stacks, so "a web app in NestJS with React" asks for this one.
+[[stack]]
+name = "React + NestJS + Postgres"
+toolchains = ["Node.js"]
+server = true
+asked_by = [" nestjs ", " nest js "]
+also_needs = [{ program = "docker", from = "Install Docker from https://docs.docker.com/get-docker/ (it runs the app's Postgres database)" }]
+steps = "Use React + TypeScript (Vite) for the front end, NestJS for the API and Postgres through Prisma. Make app/ an npm workspace: app/package.json with \"workspaces\": [\"web\", \"api\"] and the scripts \"build\" (builds web, then api), \"start\" (starts the built API, which also serves web's built files, on the port in PORT, 3000 if unset), \"db:migrate\", \"db:seed\" and \"test\". app/web is the Vite project; in development it proxies /api to the API. app/api is the NestJS project: one module per kind of record, every route under /api, input checked with class-validator, a GET /api/health that answers once the database is reachable, and prisma/schema.prisma with its migrations checked in. Read DATABASE_URL, PORT and every secret from the environment, list them all in app/.env.example and commit no real value. app/docker-compose.yml starts Postgres with a named volume and a port taken from the environment. Then run `npm install` and `npm run build` from app/ until both succeed."
 
 [[stack]]
 name = "Next.js + TypeScript"

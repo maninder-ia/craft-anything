@@ -13,6 +13,7 @@ pub mod plugin_check;
 pub mod runs;
 pub mod screenshot;
 pub mod self_test;
+pub mod webapp;
 pub mod website;
 mod website_language;
 
@@ -22,6 +23,7 @@ pub use mechanics::MechanicsCheck;
 pub use runs::RunsCheck;
 pub use screenshot::ScreenshotCheck;
 pub use self_test::SelfTestCheck;
+pub use webapp::{WebAppBuildCheck, WebAppKind};
 pub use website::{WebVisualCheck, WebsiteKind};
 
 use super::check::build_check;
@@ -101,7 +103,7 @@ pub struct KindWords {
 
 /// A kind of thing Craft Anything can make.
 pub trait TargetKind: Send + Sync {
-    /// Stable id, stored with the project: `"website"`, `"app"`, `"game"`.
+    /// Stable id, stored with the project: `"website"`, `"webapp"`, `"app"`, `"game"`.
     fn id(&self) -> &'static str;
     /// How the app talks about the result.
     fn words(&self) -> KindWords;
@@ -116,6 +118,11 @@ pub trait TargetKind: Send + Sync {
     /// For a folder target: also study the folder around the program (a game's content).
     fn studies_folder(&self) -> bool {
         false
+    }
+    /// Why this kind can only be built in Deep mode, if it can't be built in Clean room: said to
+    /// the person when a Clean room run is stopped before it studies anything.
+    fn deep_only(&self) -> Option<&'static str> {
+        None
     }
     /// "What to build" in the brief.
     fn goal(&self) -> &'static str;
@@ -410,9 +417,9 @@ impl Default for KindRegistry {
 }
 
 impl KindRegistry {
-    /// Website, game and app.
+    /// Website, web app, game and app.
     pub fn built_in() -> KindRegistry {
-        KindRegistry { kinds: vec![Arc::new(WebsiteKind), Arc::new(GameKind), Arc::new(AppKind)] }
+        KindRegistry { kinds: vec![Arc::new(WebsiteKind), Arc::new(WebAppKind), Arc::new(GameKind), Arc::new(AppKind)] }
     }
 
     /// Add a kind, or replace the one with the same id.
