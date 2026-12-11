@@ -259,6 +259,11 @@ pub trait AgentAdapter: Send + Sync {
     fn sign_in_fix(&self) -> Option<String> {
         None
     }
+    /// The arguments that stop one run once it has spent `usd` (R5.3), for an agent that takes such
+    /// a cap. `None`: it takes none, and is only checked between turns.
+    fn budget_args(&self, _usd: f64) -> Option<Vec<String>> {
+        None
+    }
     /// Whether what a build needs from this computer is there, for an agent that's handed our tool
     /// server, checked before a build starts. An agent that isn't handed it has nothing to check.
     /// `stop` ends the check when the person stops the build.
@@ -773,6 +778,11 @@ impl AgentAdapter for ClaudeCode {
         sign_in_hint_in("login", in_flatpak(), self.folder.as_deref())
     }
 
+    /// `--max-budget-usd`, which its `--help` lists for print mode (`-p`, as every run here is).
+    fn budget_args(&self, usd: f64) -> Option<Vec<String>> {
+        Some(vec!["--max-budget-usd".into(), format!("{usd:.2}")])
+    }
+
     /// The session under Claude Code's own folder (see [`claude_session_file`]).
     fn session_file(&self, id: &str) -> Option<std::path::PathBuf> {
         claude_session_file(&self.config_dir()?, id)
@@ -1059,6 +1069,11 @@ impl AgentAdapter for Codex {
         for tool in craft_anything_engine::AGENT_APP_PREAPPROVED_TOOLS {
             v.extend(["-c".into(), format!("mcp_servers.{MCP_NAME}.tools.{tool}.approval_mode=\"approve\"")]);
         }
+        // Some Codex versions have no native plan tool. Builders can still update our checklist;
+        // this tool only reports plan progress, without running commands or changing files.
+        if cx.builder {
+            v.extend(["-c".into(), format!("mcp_servers.{MCP_NAME}.tools.build_checklist.approval_mode=\"approve\"")]);
+        }
         if let Some(m) = &cx.options.cli_model {
             v.extend(["-m".into(), m.clone()]);
         }
@@ -1093,6 +1108,11 @@ impl AgentAdapter for Codex {
         let it = item.get("type").and_then(Value::as_str).unwrap_or_default();
         let id = item.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
         match (t, it) {
+            ("item.started" | "item.updated" | "item.completed", "todo_list") => {
+                if let Some(steps) = codex_plan(&item) {
+                    out.push(AgentEvent::PlanUpdated { steps });
+                }
+            }
             ("item.completed", "agent_message") => {
                 out.push(AgentEvent::TextDelta { text: format!("{}\n", item.get("text").and_then(Value::as_str).unwrap_or_default()) })
             }
@@ -1143,6 +1163,23 @@ impl AgentAdapter for Codex {
         }
         out
     }
+}
+
+/// Exec checklist snapshots carry only text and a completion flag, not an active step.
+/// Even `item.completed` must preserve each flag: ending the item need not finish its steps.
+/// Reject a malformed snapshot as a whole so it cannot erase part of the previous checklist.
+/// Wire format: <https://takopi.dev/reference/runners/codex/exec-json-cheatsheet/#todo_list-itemstarted-itemupdated-and-itemcompleted>.
+fn codex_plan(item: &Value) -> Option<Vec<craft_anything_engine::feed::PlanStep>> {
+    use craft_anything_engine::feed::{PlanStatus, PlanStep};
+    item.get("items")?
+        .as_array()?
+        .iter()
+        .map(|step| {
+            let text = step.get("text")?.as_str()?.to_string();
+            let completed = step.get("completed")?.as_bool()?;
+            Some(PlanStep { doing: text.clone(), text, status: if completed { PlanStatus::Done } else { PlanStatus::Todo } })
+        })
+        .collect()
 }
 
 /// The models `codex debug models` lists for people to pick (`visibility: "list"`), in its own
